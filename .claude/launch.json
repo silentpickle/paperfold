@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "paperfold-server",
+      "runtimeExecutable": "mise",
+      "runtimeArgs": ["exec", "bun@1.4.4", "--", "bun", "run", "dev:server"],
+      "port": 3001
+    },
+    {
+      "name": "paperfold-client",
+      "runtimeExecutable": "mise",
+      "runtimeArgs": ["exec", "bun@1.4.4", "--", "bun", "run", "dev"],
+      "port": 5173
+    }
+  ]
+}
