@@ -43,6 +43,14 @@ import {
   trimFlap,
 } from '../shared/plane'
 import { selfIntersects } from '../shared/selfhit'
+import {
+  describeShot,
+  type Shot,
+  scoreShot,
+  TARGET,
+  TARGET_DIST,
+  TARGET_YAW,
+} from '../shared/targets'
 import { moversAt } from '../shared/traffic'
 import { type PathPoint, TRIAL, type Trial, telemetry } from '../shared/trial'
 import type { Solid, WindZone } from '../shared/world'
@@ -63,6 +71,8 @@ import {
   zoneWind,
 } from '../shared/world'
 import { createHat, equipHat, placeHat } from './hats'
+import { placePaperclip } from './paperclip'
+import { createBeacon, createTarget } from './target'
 
 // Elements the page always has; a missing one is a bug in index.html, so fail loudly.
 const $ = <T extends Element = HTMLElement>(id: string) => {
@@ -548,6 +558,9 @@ let windClock = worldTime() - performance.now() / 1000 // corrected to the serve
 const windNow = () =>
   (((performance.now() / 1000 + windClock) % WIND_CYCLE) + WIND_CYCLE) %
   WIND_CYCLE
+// Wind, updrafts and traffic: hidden while practising on the target, where flights are calm.
+const weather = new THREE.Group()
+scene.add(weather)
 // Cars and people: where shared/traffic puts them at the current world time, which the physics also
 // uses, so a plane really does bounce off the car you see. Instanced: one draw call per part.
 const traffic = (() => {
@@ -558,7 +571,7 @@ const traffic = (() => {
     const mesh = new THREE.InstancedMesh(geo, toon(color), n)
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
     mesh.frustumCulled = false
-    scene.add(mesh)
+    weather.add(mesh)
     return mesh
   }
   const box = (w: number, h: number, d: number, x: number, y: number) =>
@@ -636,7 +649,7 @@ const winds = WIND_ZONES.map((zone) => {
   cone.position.x = 1.2
   sock.add(cone)
   sock.position.set(zone.x, 6.8, zone.z)
-  scene.add(pole, sock)
+  weather.add(pole, sock)
   const pos = new Float32Array(STREAKS * 12),
     col = new Float32Array(STREAKS * 16),
     index: number[] = []
@@ -662,7 +675,7 @@ const winds = WIND_ZONES.map((zone) => {
     }),
   )
   mesh.frustumCulled = false
-  scene.add(mesh)
+  weather.add(mesh)
   const streaks = Array.from({ length: STREAKS }, () => ({
     p: new THREE.Vector3(),
     age: 0,
@@ -754,7 +767,7 @@ const thermals = CITY.thermals.map((t) => {
   }
   const geo = new THREE.BufferGeometry()
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
-  scene.add(
+  weather.add(
     new THREE.Points(
       geo,
       new THREE.PointsMaterial({
@@ -777,7 +790,7 @@ const thermals = CITY.thermals.map((t) => {
     }),
   )
   col.position.set(t.x, 40, t.z)
-  scene.add(col)
+  weather.add(col)
   return { geo, pos, lift }
 })
 
@@ -833,6 +846,7 @@ function setPlaneGeometry(mesh: PlaneMesh, model: PlaneModel) {
   mesh.geometry.dispose()
   mesh.geometry = planeGeometry(model)
   placeHat(mesh)
+  placePaperclip(mesh, model.clip)
 }
 function planeMesh(
   model: PlaneModel,
@@ -845,6 +859,7 @@ function planeMesh(
   )
   if (!tex) mesh.material.color.set(0xfffdf6)
   equipHat(mesh, hat)
+  placePaperclip(mesh, model.clip)
   return mesh
 }
 // Shadows: each plane's own triangles flattened onto the ground below it along the sun's direction.
@@ -942,7 +957,7 @@ const toSheet = (X: number, Y: number): Vec2 => [
   (X - 105) / 1000,
   (L * 500 - Y) / 1000,
 ]
-const RETIRED = { clip: false, trimLeft: 0, trimRight: 0 } // options the workshop no longer offers
+const RETIRED = { trimLeft: 0, trimRight: 0 } // options the workshop no longer offers
 let design = sanitizeDesign({ ...DEFAULT_DESIGN, ...RETIRED })
 // What the workshop edits. Folds and flaps share one loose shape: the code reads only the fields of its kind.
 type Kind = 'fold' | 'flap'
@@ -1499,6 +1514,9 @@ $('resetDesign').onclick = () => {
   freshPlane()
   notice('Back to the default plane on blank paper.')
 }
+$('clip').addEventListener('change', (e) =>
+  setDesign({ clip: inputOf(e).checked }),
+)
 // A random plane that still follows the folding rules: sanitizeDesign drops anything that would not fold.
 function randomDesign() {
   const r = (a: number, b: number) => a + Math.random() * (b - a),
@@ -1627,6 +1645,7 @@ function syncWorkshop() {
   $('mirrorFolds').setAttribute('aria-pressed', String(design.mirror))
   $<HTMLButtonElement>('clearFolds').disabled =
     !design.folds.length && !design.flaps.length
+  $<HTMLInputElement>('clip').checked = design.clip
   const st = planeStats(previewModel)
   $('stats').innerHTML =
     `<span>Span ${(st.span * 100).toFixed(1)} cm</span><span>Wing ${(st.area * 1e4).toFixed(0)} cm²</span>
@@ -1928,8 +1947,8 @@ const hue = (s: string) =>
   [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7) / 360
 
 const tmpV = new THREE.Vector3()
-function addLanded(rec: PlaneRecord) {
-  if (landedPlanes.has(rec.id)) return
+// A plane at rest in the city, with a name tag above it.
+function restingPlane(rec: PlaneRecord, tag: string) {
   const group = new THREE.Group()
   const model = drawnPlane(rec.design),
     mesh = planeMesh(model, paintTexture(rec), rec.hat ?? null)
@@ -1946,7 +1965,7 @@ function addLanded(rec: PlaneRecord) {
     )
   const y = Math.max(rec.p[1], groundAt(rec.p[0], rec.p[2]) + 0.002 - low)
   const label = makeLabel(
-    `${rec.name} · ${rec.dist} m`,
+    tag,
     new THREE.Color().setHSL(hue(rec.name), 0.8, 0.55),
   )
   label.position.y = 0.3
@@ -1954,7 +1973,11 @@ function addLanded(rec: PlaneRecord) {
   group.position.set(rec.p[0], y, rec.p[2])
   scene.add(group)
   placeShadow(addShadow(mesh), mesh)
-  landedPlanes.set(rec.id, { rec, group, label })
+  return { rec, group, label }
+}
+function addLanded(rec: PlaneRecord) {
+  if (landedPlanes.has(rec.id)) return
+  landedPlanes.set(rec.id, restingPlane(rec, `${rec.name} · ${rec.dist} m`))
 }
 // Name tag that keeps the same on-screen size; drawn on a canvas, with a dot in the pilot's colour.
 // With a second line (flying planes) it is a marker you can spot from across the city: name, then metres.
@@ -2079,7 +2102,9 @@ interface Contrail {
 }
 const contrails = new Set<Contrail>()
 const keeps = (c: Contrail) =>
-  c.owner === myFlightId || c.owner === REPLAY_OWNER
+  c.owner === myFlightId ||
+  c.owner === REPLAY_OWNER ||
+  practice.flights.has(c.owner)
 function makeContrails(owner: number, model: PlaneModel, name: string) {
   let lo = 0,
     hi = 0 // wingtips = outermost vertices
@@ -2212,7 +2237,9 @@ function updateContrails(now: number) {
     const keep = keeps(c)
     c.mesh.material.uniforms.uLife.value = keep ? 0 : TRAIL_LIFE
     // While your flight replays, its own contrail draws again from the start.
-    c.mesh.visible = !(mode === 'replay' && c.owner === myFlightId)
+    c.mesh.visible =
+      !(mode === 'replay' && c.owner === myFlightId) &&
+      (!practice.flights.has(c.owner) || practising())
     if (keep) continue
     let old = 0
     while (old < c.times.length && now - (c.times[old] ?? 0) > TRAIL_LIFE) old++
@@ -2342,14 +2369,22 @@ let local: {
   pred: PredictedFlight
   start: number
   lastProgress: number
+  calm: boolean // target practice: no wind, no steering, never sent to the server
 } | null = null
-function startLocal(m: { design: Design; state: State; t0: number }) {
+function startLocal(m: {
+  design: Design
+  state: State
+  t0: number
+  calm?: boolean
+}) {
+  const calm = m.calm ?? false
   recording = []
   stopReplay()
   local = {
-    pred: new PredictedFlight(m.design, m.state, m.t0),
+    pred: new PredictedFlight(m.design, m.state, m.t0, calm),
     start: performance.now(),
     lastProgress: 0,
+    calm,
   }
 }
 function stepLocal(now: number, steer: readonly number[]) {
@@ -2359,6 +2394,7 @@ function stepLocal(now: number, steer: readonly number[]) {
       sim.n + MAX_CATCHUP,
       Math.floor((now - local.start) / 1000 / DT),
     )
+  if (local.calm) return local.pred.stepTo(target, HANDS_OFF)
   if (online === false) {
     while (sim.n < target && !sim.landing) {
       const before: Vec3 = [...sim.s.p]
@@ -2713,7 +2749,8 @@ function connect() {
     if (m.t === 'init') {
       for (const { group } of landedPlanes.values()) disposePlane(group)
       landedPlanes.clear()
-      for (const id of [...flights.keys()]) removeFlight(id)
+      for (const id of [...flights.keys()])
+        if (!practice.flights.has(id)) removeFlight(id)
       m.landed.forEach(addLanded)
       m.flights.forEach(addFlight)
       // Back online while looking at a plane that landed offline: keep it in the city meanwhile.
@@ -2810,17 +2847,13 @@ function setOnline(on: boolean) {
   renderPlayers([])
   renderBoard()
 }
-function throwOffline() {
+const THROW_MIN = 3, // m/s at zero power, as on the server
+  THROW_RANGE = 11
+const throwSpeed = () => THROW_MIN + power * THROW_RANGE
+// Throw the workshop's plane in this browser only.
+function flyHere(state: State, calm: boolean) {
   const id = -Date.now(),
-    jitter = () => Math.random() - 0.5 // nobody throws perfectly, as on the server
-  const d = sanitizeDesign(design)
-  const state = launchState(
-    spawnPoint(yaw),
-    yaw + jitter() * 0.05,
-    pitchDeg * D2R + jitter() * 0.06,
-    3 + power * 11,
-    [jitter() * 2, jitter() * 2, jitter() * 2],
-  )
+    d = sanitizeDesign(design)
   addFlight({
     id,
     name,
@@ -2829,12 +2862,25 @@ function throwOffline() {
     hat: collection.equipped,
   })
   myFlightId = id
-  startLocal({ design: d, state, t0: windNow() })
+  startLocal({ design: d, state, t0: windNow(), calm })
+  return id
+}
+function throwOffline() {
+  const jitter = () => Math.random() - 0.5 // nobody throws perfectly, as on the server
+  const state = launchState(
+    spawnPoint(yaw),
+    yaw + jitter() * 0.05,
+    pitchDeg * D2R + jitter() * 0.06,
+    throwSpeed(),
+    [jitter() * 2, jitter() * 2, jitter() * 2],
+  )
+  flyHere(state, false)
   setMode('flying')
 }
-function landOffline() {
+// Your own flight in this browser, settled where it came down.
+function settledFlight(): PlaneRecord | null {
   const f = flightOf(myFlightId)
-  if (!local || !f) return
+  if (!local || !f) return null
   const sim = local.pred.sim
   if (!sim.s.p.every(Number.isFinite)) sim.s.p = spawnPoint(0)
   const L = sim.landing ?? {
@@ -2843,7 +2889,7 @@ function landOffline() {
   }
   const roll = (Math.random() < 0.5 ? -1 : 1) * (0.9 + Math.random() * 0.4)
   const { p, q } = restPose(sim.model, sim.s.q, sim.s.p, L.y, roll)
-  const rec: PlaneRecord = {
+  return {
     id: f.info.id,
     name,
     design: f.info.design,
@@ -2856,6 +2902,10 @@ function landOffline() {
     time: Math.round(sim.n * DT),
     at: Date.now(),
   }
+}
+function landOffline() {
+  const rec = settledFlight()
+  if (!rec) return
   const ignored = rec.dist < MIN_DIST
   if (!ignored) {
     const list = offlinePlanes()
@@ -2872,6 +2922,144 @@ function landOffline() {
   landedOffline.add(rec.id)
   onLanded(rec, ignored)
 }
+
+// ---------- target practice: calm, hands-off throws at a bullseye, kept in this browser ----------
+// Why it works this way: docs/DESIGN.md#target-mode
+const HANDS_OFF = [0, 0] as const
+const MAX_ATTEMPTS = 5, // planes and flight paths left on screen
+  AIM_OFFSET = 0.8, // radians: the first throw starts turned away by up to half this, so you line it up
+  HURRY = 4 // times as fast with Shift held
+interface Launch {
+  yaw: number
+  power: number
+  pitchDeg: number
+}
+interface Attempt {
+  rec: PlaneRecord
+  number: number
+  shot: Shot
+  launch: Launch
+  group: THREE.Group
+}
+const practice = {
+  on: false, // the current throw is at the target
+  flights: new Set<number>(), // whose contrails stay up
+  attempts: [] as Attempt[], // newest first
+  thrown: 0,
+  launch: null as Launch | null, // the latest throw, to repeat with another design
+}
+const target = createTarget(),
+  beacon = createBeacon() // hidden in the results, where the camera looks down through it
+scene.add(target)
+target.add(beacon)
+const targetTag = makeLabel(
+  'Target',
+  new THREE.Color(0xff6b6b),
+  `${Math.round(TARGET_DIST)} m`,
+)
+targetTag.position.y = 6
+targetTag.renderOrder = 10
+beacon.add(targetTag)
+
+const practising = () =>
+  practice.on && (mode === 'aim' || mode === 'flying' || mode === 'target')
+const launchText = ({ power, pitchDeg }: Launch) =>
+  `power ${Math.round(power * 100)}%, angle ${Math.round(pitchDeg)}°`
+function showPractice() {
+  const on = practising()
+  document.body.classList.toggle('practice', on)
+  target.visible = on
+  beacon.visible = mode !== 'target'
+  weather.visible = !on
+  for (const { group } of practice.attempts) group.visible = on
+  $('repeatThrow').hidden = !on || !practice.launch
+  if (practice.launch)
+    $('repeatThrow').textContent =
+      `Same throw as last time (${launchText(practice.launch)})`
+}
+function aimAtTarget() {
+  practice.on = true
+  startAim(
+    practice.launch?.yaw ?? TARGET_YAW + (Math.random() - 0.5) * AIM_OFFSET,
+  )
+}
+function throwAtTarget(launch: Launch) {
+  ;({ yaw, power, pitchDeg } = launch)
+  aimStage = 3
+  practice.launch = launch
+  const state = launchState(spawnPoint(yaw), yaw, pitchDeg * D2R, throwSpeed())
+  practice.flights.add(flyHere(state, true))
+  setMode('flying')
+}
+function hurryAlong(dt: number) {
+  if (local && held('ShiftLeft', 'ShiftRight'))
+    local.start -= dt * (HURRY - 1) * 1000
+}
+const flightOver = (sim: PredictedFlight['sim']) =>
+  sim.landing !== null ||
+  sim.n * DT > MAX_FLIGHT_S ||
+  !sim.s.p.every(Number.isFinite)
+function landAtTarget() {
+  const rec = settledFlight(),
+    { launch } = practice
+  if (!rec || !launch) return
+  removeFlight(rec.id)
+  local = null
+  const number = ++practice.thrown,
+    shot = scoreShot(rec.p),
+    { group } = restingPlane(rec, `#${number} · ${describeShot(shot)}`)
+  practice.attempts.unshift({ rec, number, shot, launch, group })
+  for (const old of practice.attempts.splice(MAX_ATTEMPTS)) forgetAttempt(old)
+  lookAt.set(...rec.p)
+  renderTargetResult()
+  setMode('target')
+}
+function forgetAttempt({ rec, group }: Attempt) {
+  disposePlane(group)
+  practice.flights.delete(rec.id)
+}
+const cameDown = ({ where }: PlaneRecord) =>
+  where === 'street' ? 'On the ground' : `It came down ${WHERE[where] ?? where}`
+function renderTargetResult() {
+  const [latest] = practice.attempts
+  if (!latest) return
+  const { shot, number, rec } = latest
+  $('targetTitle').textContent = shot.ring
+    ? `${shot.ring}!`
+    : `Missed by ${Math.round(shot.miss)} m`
+  $('targetText').textContent =
+    `Throw ${number}: ${describeShot(shot)}. ${cameDown(rec)} after ${rec.time} s.`
+  $('attemptList').innerHTML = practice.attempts
+    .map(
+      (a) =>
+        `<li class="${a === latest ? 'me' : ''}"><span class="rank">#${a.number}</span><span class="who">${describeShot(a.shot)}<small>${launchText(a.launch)}${a.rec.design.clip ? ' · paperclip' : ''}</small></span><b>${a.shot.ring ? 'Hit' : 'Miss'}</b></li>`,
+    )
+    .join('')
+}
+// Look down on the target and the latest landing, with the tower's side at the bottom: up is long.
+const VIEW = { min: 14, margin: 10, height: 1.9, back: 0.35, ease: 2.5 }
+const viewCentre = new THREE.Vector3()
+function watchTarget(dt: number) {
+  const [latest] = practice.attempts
+  if (!latest) return
+  viewCentre.set(...latest.rec.p).lerp(target.position, 0.5)
+  const radius = Math.max(VIEW.min, latest.shot.miss / 2 + VIEW.margin),
+    height = (radius * VIEW.height) / Math.min(1, camera.aspect), // farther up on a narrow phone
+    back = (height * VIEW.back) / TARGET_DIST,
+    k = 1 - Math.exp(-dt * VIEW.ease)
+  tmp.set(
+    viewCentre.x - TARGET.x * back,
+    height,
+    viewCentre.z - TARGET.z * back,
+  )
+  camera.position.lerp(tmp, k)
+  lookAt.lerp(viewCentre, k)
+  camera.lookAt(lookAt)
+}
+$('toTarget').onclick = $('targetAgain').onclick = aimAtTarget
+$('targetRefold').onclick = () => setMode('workshop')
+$('repeatThrow').onclick = () =>
+  practice.launch && throwAtTarget(practice.launch)
 
 // ---------- live: who is online, and a follow cam on someone else's plane ----------
 let players: Player[] = [],
@@ -2970,6 +3158,7 @@ const DOING: Record<string, string> = {
   arriving: 'just arrived',
   folding: 'folding a plane',
   aiming: 'on the tower, aiming',
+  flying: 'throwing at the target', // only target practice: real flights show their distance
   results: 'just landed',
   replay: 'watching a replay',
   exploring: 'exploring the city',
@@ -3547,6 +3736,7 @@ const PANELS = {
   explore: 'exploreHud',
   spectate: 'spectateHud',
   lab: 'labHud',
+  target: 'targetResult',
 }
 // What the player list says each player is doing.
 const STATUS: Record<Mode, string> = {
@@ -3559,17 +3749,23 @@ const STATUS: Record<Mode, string> = {
   explore: 'exploring',
   spectate: 'watching',
   lab: 'lab',
+  target: 'results',
 }
 type Mode = keyof typeof PANELS
 let mode: Mode = 'start'
 function setMode(m: Mode) {
   mode = m
-  $('flightProgress').hidden = m !== 'flying'
+  showPractice()
+  $('flightProgress').hidden = m !== 'flying' || practice.on
   if (m === 'flying') renderFlightProgress()
   wsSend({ t: 'status', status: STATUS[m] })
   for (const [k, id] of Object.entries(PANELS)) $(id).hidden = k !== m
   $('board').hidden =
-    m === 'start' || m === 'workshop' || m === 'landed' || m === 'lab'
+    m === 'start' ||
+    m === 'workshop' ||
+    m === 'landed' ||
+    m === 'lab' ||
+    m === 'target'
   preview.visible = m === 'aim'
   aimArrow.visible = m === 'aim' && aimStage === 0
   const host: HTMLElement = m === 'workshop' ? $('followView') : document.body
@@ -3598,11 +3794,15 @@ $('go').onclick = () => {
   freshPlane()
   setMode('workshop')
 }
-$('toRoof').onclick = $('retry').onclick = () => {
-  yaw = Math.random() * Math.PI * 2
+function startAim(towards: number) {
+  yaw = towards
   aimStage = 0
   aimT = 0
   setMode('aim')
+}
+$('toRoof').onclick = $('retry').onclick = () => {
+  practice.on = false
+  startAim(Math.random() * Math.PI * 2)
 }
 $('backWorkshop').onclick = () => setMode('workshop')
 $('again').onclick = $('exploreBack').onclick = () => {
@@ -3781,7 +3981,7 @@ const dragOf = (kind: string) =>
 gl.addEventListener('pointerdown', (e) => {
   gl.setPointerCapture(e.pointerId)
   const kind =
-    mode === 'flying'
+    mode === 'flying' && !practice.on
       ? 'steer'
       : mode === 'explore' &&
           e.pointerType !== 'mouse' &&
@@ -3851,6 +4051,7 @@ function lock() {
     return
   }
   if (aimStage !== 2) return
+  if (practice.on) return throwAtTarget({ yaw, power, pitchDeg })
   if (!online) {
     if (online === false) {
       aimStage = 3
@@ -4010,7 +4211,7 @@ function update(dt: number, now: number) {
     else if (aimStage === 1) $('aimText').textContent = 'Now lock the power.'
     else if (aimStage === 2)
       $('aimText').textContent =
-        online === false || ws?.readyState === 1
+        practice.on || online === false || ws?.readyState === 1
           ? 'Now lock the throw angle.'
           : 'Connecting to the server…'
     const sp = spawnPoint(yaw),
@@ -4040,14 +4241,10 @@ function update(dt: number, now: number) {
       steer[1] = stickAxis(stick.x - stick.x0)
     } // drag down pulls up
     if (local) {
+      if (local.calm) hurryAlong(dt)
       stepLocal(now, steer)
-      if (
-        online === false &&
-        (local.pred.sim.landing ||
-          local.pred.sim.n * DT > MAX_FLIGHT_S ||
-          !local.pred.sim.s.p.every(Number.isFinite))
-      )
-        return landOffline()
+      if (local.calm && flightOver(local.pred.sim)) return landAtTarget()
+      if (online === false && flightOver(local.pred.sim)) return landOffline()
       if (f) {
         const sim = local.pred.sim
         f.mesh.visible = f.seen = true
@@ -4068,7 +4265,9 @@ function update(dt: number, now: number) {
       chase(p, f.v, f.mesh.quaternion, dt, false)
       $('hudSpeed').textContent = `${f.v.length().toFixed(1)} m/s`
       $('hudAlt').textContent = `↑ ${p.y.toFixed(1)} m`
-      $('hudDist').textContent = `→ ${Math.hypot(p.x, p.z).toFixed(0)} m`
+      $('hudDist').textContent = practice.on
+        ? `◎ ${Math.hypot(p.x - TARGET.x, p.z - TARGET.z).toFixed(0)} m`
+        : `→ ${Math.hypot(p.x, p.z).toFixed(0)} m`
       updateFlightProgress(Math.hypot(p.x, p.z))
       if (local)
         $('hudTime').textContent = `${(local.pred.sim.n * DT).toFixed(0)} s`
@@ -4091,6 +4290,8 @@ function update(dt: number, now: number) {
     )
     lookAt.lerp(tmp.set(x, y, z), k)
     camera.lookAt(lookAt)
+  } else if (mode === 'target') {
+    watchTarget(dt)
   } else if (mode === 'explore') {
     camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ')
     const speed = (held('ShiftLeft', 'ShiftRight') ? 60 : 15) * dt
@@ -4126,6 +4327,7 @@ function focusPoint() {
   if (mode === 'landed' && viewRec)
     return landedPlanes.get(viewRec.id)?.group.position ?? tmp.set(...viewRec.p)
   if (mode === 'aim') return preview.position
+  if (mode === 'target') return target.position
   return null
 }
 // Does the segment a -> b pass through solid box s (ground up to s.y1)? Slab test over t in [0, 1).

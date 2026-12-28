@@ -1383,6 +1383,42 @@ ol.live li.you {
   margin-top: 8px;
 }
 
+/* Target practice: still air and no steering, so those readouts make way. */
+.practiceOnly,
+.practice .flightConditions,
+.practice #steerHint,
+.practice #touchSteerHint {
+  display: none;
+}
+.practice .practiceOnly {
+  display: block;
+}
+@media (pointer: coarse) {
+  .practice #flightHud .practiceOnly {
+    display: block;
+  }
+  .keyboardOnly {
+    display: none;
+  }
+}
+.attemptList li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  font-size: 14px;
+}
+.attemptList li.me {
+  border-color: var(--accent);
+}
+.attemptList small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 /* Online/offline: offline play hides everything about other players. */
 .netBadge {
   display: inline-block;

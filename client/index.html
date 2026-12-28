@@ -58,6 +58,7 @@
           <button type="button" id="clearPaint" class="small">Clear paint</button>
         </div>
         <div class="foldBar"><b id="foldCount"></b><button type="button" id="clearFolds" class="small">Clear folds</button><button type="button" id="resetDesign" class="small" title="Back to the default plane on blank paper">Reset</button><button type="button" id="randomDesign" class="small" title="Fold and paint a random plane">Random</button></div>
+        <label class="check" title="Adds 0.9 g at the nose, moving the balance forward"><input type="checkbox" id="clip"> Paperclip on the nose</label>
         <div id="stats"></div>
       </div>
       <div class="card mineCard" id="mineCard">
@@ -100,6 +101,7 @@
       </section>
       <button type="button" data-open-settings>Settings</button>
       <button type="button" id="toRoof" class="primary">Throw it ✈</button>
+      <button type="button" id="toTarget">Target practice ◎</button>
       <button type="button" id="toLab">Test in the lab</button>
       <div class="card liveCard">
         <div class="liveHead">
@@ -120,6 +122,7 @@
     <div class="meter" id="dirRow"><span>Direction</span><div class="dial" aria-hidden="true"><i id="dirNeedle"></i></div><b id="dirVal"></b></div>
     <div class="meter" id="powerRow"><span>Power</span><div><i id="powerBar"></i></div></div>
     <div class="meter" id="angleRow"><span>Angle</span><div><i id="angleBar"></i></div><b id="angleVal"></b></div>
+    <button type="button" id="repeatThrow" class="small" hidden></button>
     <button type="button" id="backWorkshop" class="small">Back to workshop</button>
   </div>
 
@@ -128,6 +131,7 @@
     <div class="flightConditions"><span id="thermal" class="inactive">Updraft!</span><span id="windy" class="inactive">Windy!</span></div>
     <p class="hint touchOnly" id="touchSteerHint">Drag anywhere to steer: down pulls up, sideways banks</p>
     <p class="hint" id="steerHint">S/↓ pull up · W/↑ dive · A/D or ←/→ bank</p>
+    <p class="hint practiceOnly">Hands off: still air, no steering.<span class="keyboardOnly"> Hold Shift to speed it up.</span></p>
   </div>
 
   <aside id="flightProgress" class="hud flightProgress" aria-label="Flight distance against player high scores" hidden>
@@ -159,6 +163,16 @@
       <button type="button" id="retry" class="primary">Throw it again ✈</button>
       <button type="button" id="again">Fold another</button>
       <button type="button" id="explore">Explore the city</button>
+    </div>
+  </aside>
+  <aside id="targetResult" class="card results" hidden>
+    <h2 id="targetTitle">Landed</h2>
+    <p id="targetText"></p>
+    <h3>Your throws</h3>
+    <ol id="attemptList" class="planeList attemptList"></ol>
+    <div class="row">
+      <button type="button" id="targetRefold" class="primary">Refold it</button>
+      <button type="button" id="targetAgain">Throw it again</button>
     </div>
   </aside>
   <aside id="inspect" class="card inspect" hidden>

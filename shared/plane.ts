@@ -49,6 +49,7 @@ export type PlaneModel = ReturnType<typeof buildPlane>
 type Untrusted = any
 
 export const SHEET = { W: 0.21, L: 0.297, GSM: 0.08 } // A4, 80 g/m²
+const CLIP = { mass: 0.0009, inset: 0.015 } // paperclip on the nose: kg, metres behind the tip
 export const G = 9.81
 export const D2R = Math.PI / 180
 // Elevon throw per unit steering input, degrees.
@@ -547,7 +548,8 @@ export function buildPlane(design: Untrusted, eL = 0, eR = 0) {
     m: Math.max(0, W * L * GSM - visible),
     c: [L / 2 - 0.6 * n, 0.7 * keel, 0],
   }) // folded nose layers
-  if (d.clip) masses.push({ m: 0.0009, c: [L / 2 - 0.015, 0.5 * keel, 0] })
+  const clipAt: Vec3 = [L / 2 - CLIP.inset, 0.5 * keel, 0]
+  if (d.clip) masses.push({ m: CLIP.mass, c: clipAt })
   const mass = masses.reduce((s, x) => s + x.m, 0)
   const cg = masses.reduce(
     (s, x) =>
@@ -609,6 +611,7 @@ export function buildPlane(design: Untrusted, eL = 0, eR = 0) {
     aspectRatio,
     chord,
     contacts: [...contacts.values(), [0, 0, 0] as Vec3],
+    clip: d.clip ? sub(clipAt, cg) : null, // where to draw the paperclip
   }
 }
 

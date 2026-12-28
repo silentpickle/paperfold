@@ -17,6 +17,7 @@ Play it at <https://michidk.github.io/paperfold/>.
 - **Workshop:** draw lengthwise folds and tail cuts on an A4 sheet, set
   each fold's angle per wing, mirror or design each half on its own, and
   paint both faces. The paper can't tear or fold through itself.
+- **Paperclip:** clip 0.9 g to the nose to move the balance forward.
 - **Physics:** every panel of the folded sheet is a flat plate with lift,
   drag and stall. The plane flies whatever shape you fold, with no preset
   flight characteristics.
@@ -27,6 +28,8 @@ Play it at <https://michidk.github.io/paperfold/>.
 - **Multiplayer:** see who's playing and what they're doing, watch other
   flights live, and compare on the leaderboard. Landed planes stay in the
   city.
+- **Target practice:** throw at a bullseye in still air with no steering, see
+  how far off you were, refold and try again.
 - **Lab:** test a design in still air, with the same throw every time,
   live telemetry, force arrows and flight profiles to compare runs.
 - **Offline:** without a server the game still works, with flights and

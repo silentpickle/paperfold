@@ -98,9 +98,11 @@ export class Flight {
   steer: [number, number]
   model: PlaneModel
   landing: Landing | null
+  calm: boolean
 
   // t0: world time (worldTime) when the flight started, so the wind matches on every machine.
-  constructor(design: unknown, state: State, n = 0, t0 = 0) {
+  // calm: still air and empty streets, so the same throw always lands in the same place.
+  constructor(design: unknown, state: State, n = 0, t0 = 0, calm = false) {
     this.design = design
     this.t0 = t0
     this.s = cloneState(state)
@@ -108,6 +110,7 @@ export class Flight {
     this.steer = [0, 0]
     this.model = buildPlane(design)
     this.landing = null // { y, where } once it touches down
+    this.calm = calm
   }
 
   setSteer(pitch: number, roll: number) {
@@ -123,13 +126,13 @@ export class Flight {
       s,
       this.model,
       DT,
-      windAt(s.p, this.t0 + this.n * DT),
+      this.calm ? undefined : windAt(s.p, this.t0 + this.n * DT),
       steerTorque(s, this.model, this.steer[0], this.steer[1]),
     )
     this.n++
     const t = this.t0 + this.n * DT
     // Cars and people only matter near the ground, so the sky stays cheap to simulate.
-    const low = Math.min(before.p[1], s.p[1]) < MOVER_TOP + 0.5
+    const low = !this.calm && Math.min(before.p[1], s.p[1]) < MOVER_TOP + 0.5
     const hit = sweepContact(
       before,
       s,
@@ -173,8 +176,8 @@ export class PredictedFlight {
   hist: Map<number, State>
   inputs: Input[]
 
-  constructor(design: unknown, state: State, t0 = 0) {
-    this.sim = new Flight(design, state, 0, t0)
+  constructor(design: unknown, state: State, t0 = 0, calm = false) {
+    this.sim = new Flight(design, state, 0, t0, calm)
     this.hist = new Map() // step -> state before that step
     this.inputs = [] // { at, p, r } in step order
   }
