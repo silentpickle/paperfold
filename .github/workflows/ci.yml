@@ -83,6 +83,7 @@ jobs:
         run: bash scripts/smoke-image.sh paperfold:smoke
 
   image:
+    if: github.repository == 'michidk/paperfold' # forks run the checks but publish nothing
     needs: container-smoke
     uses: michidk/workflows/.github/workflows/container-image.yml@f44c0a5eb5b7bb908bc28084f390195102308b46 # main
     permissions:

@@ -3,6 +3,10 @@
 [![Checks](https://github.com/michidk/paperfold/actions/workflows/ci.yml/badge.svg)](https://github.com/michidk/paperfold/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
+> This is a fork of [michidk/paperfold](https://github.com/michidk/paperfold) that
+> adds target practice and a paperclip. The links, server and images below belong
+> to the original. Please report problems with this fork here, not there.
+
 Fold a paper plane, paint it, throw it off the tower and leave it in the
 city for everyone to find.
 

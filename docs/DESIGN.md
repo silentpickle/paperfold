@@ -36,3 +36,17 @@ The physics always had a 0.9 g nose clip, but the workshop forced it off. It is
 an option again because balance is one of the strongest controls over how a paper
 plane flies. It is an ordinary part of the design, so it also works in normal
 throws, the lab and online, including against the original server.
+
+## Living alongside the original
+
+This fork must not use the original author's server or publish anything that
+looks like theirs.
+
+- **Pages:** their workflow falls back to their live server. Here it runs only
+  when `PAPERFOLD_SERVER` names a server of our own.
+- **Container image:** only the original repository publishes one.
+- **Checks:** lint, types, tests and the container smoke test still run in the
+  fork, unchanged.
+- **Small differences:** both conditions name the original repository instead of
+  deleting its jobs, so their updates merge cleanly and the files would still work
+  unchanged for them.

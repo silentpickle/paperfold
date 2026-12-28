@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   deploy:
+    # Forks deploy only with a server of their own, never against the production one below.
+    if: github.repository == 'michidk/paperfold' || vars.PAPERFOLD_SERVER != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

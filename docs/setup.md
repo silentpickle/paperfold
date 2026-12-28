@@ -40,20 +40,26 @@ git fetch upstream main
 git merge upstream/main
 ```
 
-## Watch out for in this fork
+## Being a good neighbour
 
-- **A published client talks to the original author's server by default.**
-  `.github/workflows/pages.yml` falls back to `https://paperfold.k8s.lohr.dev`
-  unless the repository variable `PAPERFOLD_SERVER` is set. Local development
-  doesn't: Vite proxies to `localhost:3001`.
-- **Shared code runs on both sides.** The server simulates every throw itself. A
-  client with changed physics or rules, connected to an unchanged server, gets
-  corrected back to the server's version. Changes to `shared/` need our own
-  server, or offline play.
-- **Pushing to `main` triggers workflows** for checks, a container image and
-  GitHub Pages. GitHub Pages was not enabled on the fork when this was written.
-- The fork is public, so anything pushed here, these docs included, is public
-  too.
+The original author runs a live server, a container image and a GitHub Pages
+site. [The design notes](DESIGN.md#living-alongside-the-original) say how this
+fork stays out of their way. In practice:
+
+- **Local development uses only your own server.** Vite proxies to
+  `localhost:3001`.
+- **To publish this fork,** run your own server and set the repository variable
+  `PAPERFOLD_SERVER` to its address. Until then the Pages workflow is skipped.
+- **Don't build with `PAPERFOLD_SERVER` set to their server.** Changed code in
+  `shared/` would disagree with it, and players would mix with theirs.
+- **Commit titles follow Conventional Commits** (`feat:`, `fix:`, `docs:`), which
+  their pull request check requires.
+- **To offer them a change,** branch from `upstream/main`, bring over only the
+  commits for that change, run `verify`, and open an issue or pull request there.
+  Leave out this fork's research, `.claude/` and the fork note in the README.
+- **GitHub keeps Actions off in a new fork** until you enable them in its Actions
+  tab. Once on, checks run here, but nothing is published.
+- The fork is public, so anything pushed here, these docs included, is public too.
 
 ## Code map
 
